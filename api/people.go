@@ -21,8 +21,8 @@ func (s *server) handleUpdatePerson(w http.ResponseWriter, r *http.Request) {
 	}
 	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || input.WeeklyHours == nil || *input.WeeklyHours < 0 || *input.WeeklyHours > 168 {
-		http.Error(w, "Enter weekly hours between 0 and 168.", 400)
+	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || input.WeeklyHours == nil || *input.WeeklyHours < 0 || *input.WeeklyHours > 40 {
+		http.Error(w, "Enter weekly hours between 0 and 40.", 400)
 		return
 	}
 	var p person

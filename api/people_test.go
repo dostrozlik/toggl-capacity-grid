@@ -37,7 +37,7 @@ func TestPersistWeeklyHours(t *testing.T) {
 			t.Error(err)
 		}
 	})
-	for _, value := range []float64{0, 31.5} {
+	for _, value := range []float64{0, 31.5, 40} {
 		body := `{"weekly_hours":` + strconv.FormatFloat(value, 'f', -1, 64) + "}"
 		if got := patchHours(s, strconv.Itoa(id), body); got != 200 {
 			t.Fatalf("PATCH %s: %d", body, got)
@@ -46,5 +46,12 @@ func TestPersistWeeklyHours(t *testing.T) {
 		if err := s.db.QueryRow(ctx, "SELECT weekly_hours FROM people WHERE id=$1", id).Scan(&stored); err != nil || stored != value {
 			t.Fatalf("stored %f: %v", stored, err)
 		}
+	}
+	if got := patchHours(s, strconv.Itoa(id), `{"weekly_hours":40.01}`); got != 400 {
+		t.Errorf("above the weekly limit: want 400, got %d", got)
+	}
+	var unchanged float64
+	if err := s.db.QueryRow(ctx, "SELECT weekly_hours FROM people WHERE id=$1", id).Scan(&unchanged); err != nil || unchanged != 40 {
+		t.Fatalf("rejected edit changed capacity: %f, error: %v", unchanged, err)
 	}
 }

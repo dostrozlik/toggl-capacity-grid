@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { RangeDatePicker } from './RangeDatePicker'
 import { WeeklyHoursEditor } from './WeeklyHoursEditor'
 
 type Range = { from: string; to: string }
@@ -10,6 +11,13 @@ function shiftDay(day: string, delta: number) {
   const date = new Date(day + 'T00:00:00Z')
   date.setUTCDate(date.getUTCDate() + delta)
   return date.toISOString().slice(0, 10)
+}
+
+function weekLabel(monday: string, range: Range) {
+  const sunday = shiftDay(monday, 6)
+  const first = monday < range.from ? range.from : monday
+  const last = sunday > range.to ? range.to : sunday
+  return first + ' - ' + last
 }
 
 function capacityTone(delta: number) {
@@ -119,11 +127,11 @@ export function CapacityGrid(initial: Range) {
     <form onSubmit={event => { event.preventDefault(); showRange(draft) }}>
       <fieldset disabled={editing !== null} className="toolbar">
         <legend>Date range</legend>
-        <label>From<input type="date" required value={draft.from} max={draft.to}
-          onChange={event => setDraft({ ...draft, from: event.target.value })} /></label>
-        <label>To<input type="date" required value={draft.to} min={draft.from}
-          onChange={event => setDraft({ ...draft, to: event.target.value })} /></label>
-        <button>Apply range</button>
+        <RangeDatePicker label="From" value={draft.from} max={draft.to} disabled={editing !== null}
+          onChange={from => setDraft({ ...draft, from })} />
+        <RangeDatePicker label="To" value={draft.to} min={draft.from} disabled={editing !== null}
+          onChange={to => setDraft({ ...draft, to })} />
+        <button disabled={!draft.from || !draft.to || draft.from > draft.to}>Apply range</button>
         <button type="button" onClick={() => shiftWeek(-7)}>Previous week</button>
         <button type="button" onClick={() => shiftWeek(7)}>Next week</button>
       </fieldset>
@@ -138,7 +146,7 @@ export function CapacityGrid(initial: Range) {
           <caption>Allocated / available hours · {range.from} to {range.to}. Partial weeks count selected weekdays. Select a week heading to sort by booking status.</caption>
           <thead><tr>{sortHeader('Person', 'name', 'Sort by name')}
             {sortHeader('Weekly hours', 'weekly_hours', 'Sort by weekly hours')}
-            {page.weeks.map(week => sortHeader(week + ' - ' + shiftDay(week, 6), 'status', 'Sort by booking status for this week', week))}</tr></thead>
+            {page.weeks.map(week => sortHeader(weekLabel(week, range), 'status', 'Sort by booking status for this week', week))}</tr></thead>
           <tbody>{page.people.map(person => <tr key={person.id}>
             <th scope="row"><bdi>{person.name}</bdi></th>
             <td>{editing === person.id ? <WeeklyHoursEditor id={person.id} name={person.name} hours={person.weekly_hours}

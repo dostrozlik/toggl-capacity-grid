@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { CapacityGrid } from './CapacityGrid'
 
@@ -113,13 +113,26 @@ it('shows how far each week is under, at or over capacity', async () => {
   }
 })
 
-it('labels a partial week across New Year with its full Monday–Sunday date range', async () => {
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
-    weeks: ['2025-12-29'], next: null,
-    people: [{ id: 1, name: 'Ana', weekly_hours: 40, cells: [{allocated: 16, capacity: 16}] }],
-  })))
-  render(<CapacityGrid from="2025-12-31" to="2026-01-01" />)
-  await screen.findByRole('columnheader', {name: '2025-12-29 - 2026-01-04'})
+it.each([
+  {
+    from: '2025-12-10', to: '2025-12-12', weeks: ['2025-12-08'],
+    labels: ['2025-12-10 - 2025-12-12'],
+  },
+  {
+    from: '2025-12-28', to: '2026-01-05', weeks: ['2025-12-22', '2025-12-29', '2026-01-05'],
+    labels: ['2025-12-28 - 2025-12-28', '2025-12-29 - 2026-01-04', '2026-01-05 - 2026-01-05'],
+  },
+])('labels only the selected dates from $from to $to and sorts by the underlying week', async ({ from, to, weeks, labels }) => {
+  const request = vi.fn().mockImplementation(async () => Response.json({
+    weeks, page: 1, total_pages: 1,
+    people: [{ id: 1, name: 'Ana', weekly_hours: 40, cells: weeks.map(() => ({ allocated: 0, capacity: 0 })) }],
+  }))
+  vi.stubGlobal('fetch', request)
+  render(<CapacityGrid from={from} to={to} />)
+  await screen.findByText('Ana')
+  for (const label of labels) expect(screen.getByRole('columnheader', {name: label})).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', {name: labels[0]}))
+  await waitFor(() => expect(request.mock.lastCall?.[0]).toContain('week=' + weeks[0]))
 })
 
 it('sorts from page one, reverses direction, and retains the sort on week navigation', async () => {
@@ -214,4 +227,23 @@ it('reverses a requested sort when clicked again before the response arrives', a
   fireEvent.click(heading)
   fireEvent.click(heading)
   await waitFor(() => expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('descending'))
+})
+
+it('opens both date pickers Monday-first and applies a Saturday–Sunday range', async () => {
+  const request = vi.fn().mockImplementation(async () => page(40))
+  vi.stubGlobal('fetch', request)
+  render(<CapacityGrid from="2026-01-05" to="2026-01-16" />)
+  await screen.findByText('Dee')
+  for (const [label, day, column] of [['From', '10', 5], ['To', '11', 6]] as const) {
+    fireEvent.click(within(screen.getByRole('group', {name: label})).getByRole('button'))
+    const calendar = within(await screen.findByRole('dialog'))
+    expect(calendar.getAllByRole('columnheader', {hidden: true}).map(th => th.textContent)).toEqual(
+      ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'])
+    const date = calendar.getByText(day)
+    expect(date.closest('td')?.cellIndex).toBe(column)
+    fireEvent.click(date)
+  }
+  expect(request).toHaveBeenCalledTimes(1)
+  fireEvent.click(screen.getByText('Apply range'))
+  await waitFor(() => expect(request.mock.lastCall?.[0]).toContain('from=2026-01-10&to=2026-01-11'))
 })

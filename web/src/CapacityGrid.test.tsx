@@ -146,7 +146,7 @@ it('sorts from page one, reverses direction, and retains the sort on week naviga
   fireEvent.click(screen.getByText('Next people'))
   await screen.findByText('Dee')
   for (const [label, order, direction] of [
-    ['Person', 'name', 'ascending'], ['Person', '-name', 'descending'],
+    ['Person', '-name', 'descending'], ['Person', 'name', 'ascending'],
     ['Weekly hours', 'weekly_hours', 'ascending'], ['Weekly hours', '-weekly_hours', 'descending'],
   ]) {
     fireEvent.click(screen.getByRole('button', {name: label}))
@@ -201,9 +201,9 @@ it('keeps the displayed sort accurate if loading a new order fails', async () =>
   render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
   fireEvent.click(await screen.findByRole('button', {name: 'Person'}))
   await screen.findByRole('alert')
-  expect(screen.getByRole('columnheader', {name: 'Person'}).hasAttribute('aria-sort')).toBe(false)
+  expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('ascending')
   fireEvent.click(screen.getByText('Retry'))
-  await waitFor(() => expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('ascending'))
+  await waitFor(() => expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('descending'))
 })
 
 it('resets an unsubmitted page number when sorting the roster', async () => {
@@ -214,7 +214,7 @@ it('resets an unsubmitted page number when sorting the roster', async () => {
   await screen.findByText('Dee')
   fireEvent.change(screen.getByRole('spinbutton', {name: 'Page'}), {target: {value: '8'}})
   fireEvent.click(screen.getByRole('button', {name: 'Person'}))
-  await waitFor(() => expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('ascending'))
+  await waitFor(() => expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('descending'))
   expect((screen.getByRole('spinbutton', {name: 'Page'}) as HTMLInputElement).value).toBe('1')
 })
 
@@ -223,10 +223,10 @@ it('reverses a requested sort when clicked again before the response arrives', a
     .mockResolvedValueOnce(page(40))
   vi.stubGlobal('fetch', request)
   render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
-  const heading = await screen.findByRole('button', {name: 'Person'})
+  const heading = await screen.findByRole('button', {name: 'Weekly hours'})
   fireEvent.click(heading)
   fireEvent.click(heading)
-  await waitFor(() => expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('descending'))
+  await waitFor(() => expect(screen.getByRole('columnheader', {name: 'Weekly hours'}).getAttribute('aria-sort')).toBe('descending'))
 })
 
 it('opens both date pickers Monday-first and applies a Saturday–Sunday range', async () => {
@@ -260,4 +260,11 @@ it.each([
   await screen.findByText('Ana')
   expect((screen.getByRole('button', {name: direction + ' week'}) as HTMLButtonElement).disabled).toBe(true)
   expect(screen.getByRole('columnheader', {name: from + ' - ' + to})).toBeTruthy()
+})
+
+it('opens the roster in ascending name order', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(page(40)))
+  render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
+  await screen.findByText('Dee')
+  expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('ascending')
 })

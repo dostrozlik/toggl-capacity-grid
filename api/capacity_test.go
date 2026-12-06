@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"testing"
@@ -73,4 +74,35 @@ func TestBadCapacityRequests(t *testing.T) {
 			t.Errorf("%s: got %d", query, w.Code)
 		}
 	}
+}
+
+func TestCapacityPagination(t *testing.T) {
+	s := testServer(t)
+	seen := map[int]bool{}
+	after := 0
+	for pages := 0; pages < 11; pages++ {
+		w := httptest.NewRecorder()
+		s.handleCapacity(w, httptest.NewRequest("GET", fmt.Sprintf("/api/capacity?from=2025-12-29&to=2026-01-16&after=%d", after), nil))
+		var page capacityPage
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+			t.Fatal(err)
+		}
+		for _, person := range page.People {
+			if seen[person.ID] || person.ID <= after || len(person.Cells) != 3 {
+				t.Fatalf("invalid row on page %d: %+v", pages, person)
+			}
+			seen[person.ID] = true
+		}
+		if page.Next == nil {
+			if len(seen) != 500 {
+				t.Errorf("want 500 seeded people, got %d", len(seen))
+			}
+			return
+		}
+		after = *page.Next
+	}
+	t.Fatal("pagination did not terminate")
 }

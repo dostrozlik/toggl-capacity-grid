@@ -35,3 +35,17 @@ it('moves the selected range by seven calendar days', async () => {
   fireEvent.click(screen.getByText('Next week'))
   await waitFor(() => expect(String(request.mock.lastCall?.[0])).toContain('from=2026-01-05&to=2026-01-23'))
 })
+
+it('reports a committed edit when refreshing the grid fails and retries only the read', async () => {
+  const request = vi.fn().mockResolvedValueOnce(page(40))
+    .mockResolvedValueOnce(Response.json({ weekly_hours: 40 }))
+    .mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(page(40))
+  vi.stubGlobal('fetch', request)
+  render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
+  fireEvent.click(await screen.findByRole('button', {name: 'Edit capacity for Dee'}))
+  fireEvent.click(screen.getByText('Save'))
+  expect((await screen.findByRole('alert')).textContent).toContain('Saved, but the grid could not refresh')
+  fireEvent.click(screen.getByText('Retry'))
+  await screen.findByText('45 / 40 h')
+  expect(request.mock.calls.filter(([, options]) => options?.method === 'PATCH')).toHaveLength(1)
+})

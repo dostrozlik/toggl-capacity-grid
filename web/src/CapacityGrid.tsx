@@ -10,11 +10,18 @@ type Page = { weeks: string[]; people: Person[]; page: number; total_pages: numb
 function shiftDay(day: string, delta: number) {
   const date = new Date(day + 'T00:00:00Z')
   date.setUTCDate(date.getUTCDate() + delta)
+  if (date.getUTCFullYear() < 1 || date.getUTCFullYear() > 9999) return null
   return date.toISOString().slice(0, 10)
 }
 
+function shiftedWeek(range: Range, days: number) {
+  const from = shiftDay(range.from, days)
+  const to = shiftDay(range.to, days)
+  return from && to ? { from, to } : null
+}
+
 function weekLabel(monday: string, range: Range) {
-  const sunday = shiftDay(monday, 6)
+  const sunday = shiftDay(monday, 6) ?? range.to
   const first = monday < range.from ? range.from : monday
   const last = sunday > range.to ? range.to : sunday
   return first + ' - ' + last
@@ -105,13 +112,12 @@ export function CapacityGrid(initial: Range) {
     if (currentPage === 1 && next.from === range.from && next.to === range.to) return
     setRange(next)
     setDraft(next)
-    if (sort?.week && (sort.week > next.to || shiftDay(sort.week, 6) < next.from)) setSort(undefined)
+    if (sort?.week && (sort.week > next.to || (shiftDay(sort.week, 6) ?? next.to) < next.from)) setSort(undefined)
     setPage(null)
     showPage(1)
   }
-  function shiftWeek(delta: number) {
-    showRange({ from: shiftDay(range.from, delta), to: shiftDay(range.to, delta) })
-  }
+  const previousWeek = shiftedWeek(range, -7)
+  const nextWeek = shiftedWeek(range, 7)
   function sortHeader(label: string, column: Sort['column'], hint: string, week?: string) {
     const applied = page?.sort
     const active = applied?.column === column && applied.week === week ? applied : undefined
@@ -132,8 +138,8 @@ export function CapacityGrid(initial: Range) {
         <RangeDatePicker label="To" value={draft.to} min={draft.from} disabled={editing !== null}
           onChange={to => setDraft({ ...draft, to })} />
         <button disabled={!draft.from || !draft.to || draft.from > draft.to}>Apply range</button>
-        <button type="button" onClick={() => shiftWeek(-7)}>Previous week</button>
-        <button type="button" onClick={() => shiftWeek(7)}>Next week</button>
+        <button type="button" disabled={!previousWeek} onClick={() => previousWeek && showRange(previousWeek)}>Previous week</button>
+        <button type="button" disabled={!nextWeek} onClick={() => nextWeek && showRange(nextWeek)}>Next week</button>
       </fieldset>
     </form>
     {saved && !failed && <p role="status">{refreshing ? 'Weekly hours saved. Refreshing the grid…' : 'Weekly hours saved.'}</p>}

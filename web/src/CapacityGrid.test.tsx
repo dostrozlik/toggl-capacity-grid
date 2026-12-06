@@ -247,3 +247,17 @@ it('opens both date pickers Monday-first and applies a Saturday–Sunday range',
   fireEvent.click(screen.getByText('Apply range'))
   await waitFor(() => expect(request.mock.lastCall?.[0]).toContain('from=2026-01-10&to=2026-01-11'))
 })
+
+it.each([
+  {from: '0001-01-01', to: '0001-01-07', week: '0001-01-01', direction: 'Previous'},
+  {from: '9999-12-27', to: '9999-12-31', week: '9999-12-27', direction: 'Next'},
+])('stops $direction week at the supported calendar boundary', async ({from, to, week, direction}) => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    weeks: [week], page: 1, total_pages: 1,
+    people: [{id: 1, name: 'Ana', weekly_hours: 40, cells: [{allocated: 0, capacity: 40}]}],
+  })))
+  render(<CapacityGrid from={from} to={to} />)
+  await screen.findByText('Ana')
+  expect((screen.getByRole('button', {name: direction + ' week'}) as HTMLButtonElement).disabled).toBe(true)
+  expect(screen.getByRole('columnheader', {name: from + ' - ' + to})).toBeTruthy()
+})

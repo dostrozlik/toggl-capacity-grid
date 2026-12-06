@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
-import { weekLabel, type Range, type Sort, type SortedPage } from './capacity'
+import { weekLabel, type Range, type Sort, type SavedHours, type SortedPage } from './capacity'
 import { SortHeader } from './SortHeader'
 import { PersonCapacityRow } from './PersonCapacityRow'
 
@@ -10,7 +10,7 @@ type Props = {
   locked: boolean
   editing: number | null
   onEdit(id: number | null): void
-  onSaved(): void
+  onSaved(saved: SavedHours): void
   onSort(column: Sort['column'], week?: string): void
 }
 

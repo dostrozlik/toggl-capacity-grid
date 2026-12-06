@@ -20,11 +20,16 @@ it('keeps a failed edit for retry and refreshes the hours after a confirmed save
   const input = screen.getByLabelText('Weekly hours for Dee') as HTMLInputElement
   fireEvent.change(input, {target: {value: '32'}})
   fireEvent.click(screen.getByText('Save'))
-  await screen.findByRole('alert')
+  const error = await screen.findByRole('alert')
+  expect(input.closest('form')?.contains(error)).toBe(true)
+  expect(error.textContent).toContain('Select Save to try again')
   expect(input.value).toBe('32')
   fireEvent.click(screen.getByText('Save'))
   await screen.findByText('45 / 32 h')
   expect(screen.queryByText('5 h over')).toBeNull()
+  const confirmation = screen.getByRole('status')
+  expect(confirmation.textContent).toContain('Weekly hours saved')
+  expect(confirmation.textContent).toContain('Dee · 32 h/week')
 })
 
 it('moves the selected range by seven calendar days', async () => {

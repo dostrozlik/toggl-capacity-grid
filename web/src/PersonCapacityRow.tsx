@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import type { Person } from './capacity'
+import type { Person, SavedHours } from './capacity'
 import { WeeklyCapacityCells } from './WeeklyCapacityCells'
 import { WeeklyHoursEditor } from './WeeklyHoursEditor'
 
@@ -9,7 +9,7 @@ type Props = {
   editing: number | null
   refreshing: boolean
   onEdit(id: number | null): void
-  onSaved(): void
+  onSaved(saved: SavedHours): void
 }
 
 export function PersonCapacityRow({ person, weeks, editing, refreshing, onEdit, onSaved }: Props) {
@@ -25,7 +25,7 @@ export function PersonCapacityRow({ person, weeks, editing, refreshing, onEdit, 
     <td>
       {editing === person.id
         ? <WeeklyHoursEditor id={person.id} name={person.name} hours={person.weekly_hours}
-            onCancel={() => closeEditor(() => onEdit(null))} onSaved={() => closeEditor(onSaved)} />
+            onCancel={() => closeEditor(() => onEdit(null))} onSaved={saved => closeEditor(() => onSaved(saved))} />
         : <button disabled={editing !== null} aria-disabled={refreshing || undefined}
             aria-label={'Edit capacity for ' + person.name}
             onClick={() => { if (!refreshing) onEdit(person.id) }}

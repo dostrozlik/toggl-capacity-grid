@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { defaultSort, shiftDay, type Page, type Range, type Sort, type SortedPage } from './capacity'
+import { defaultSort, shiftDay, type Page, type Range, type SavedHours, type Sort, type SortedPage } from './capacity'
+import { FeedbackNotice } from './FeedbackNotice'
 import { CapacityTable } from './CapacityTable'
 import { DateRangeToolbar } from './DateRangeToolbar'
 import { PeoplePagination } from './PeoplePagination'
@@ -10,7 +11,7 @@ export function CapacityGrid(initial: Range) {
   const [sort, setSort] = useState<Sort>(defaultSort)
   const [revision, setRevision] = useState(0)
   const [editing, setEditing] = useState<number | null>(null)
-  const [saved, setSaved] = useState(false)
+  const [saved, setSaved] = useState<SavedHours | null>(null)
   const [page, setPage] = useState<SortedPage | null>(null)
   const [failed, setFailed] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
@@ -37,7 +38,7 @@ export function CapacityGrid(initial: Range) {
   function showPage(next: number) {
     setPageNumber(next)
     setFailed(false)
-    setSaved(false)
+    setSaved(null)
     setRefreshing(true)
   }
   function showRange(next: Range) {
@@ -54,22 +55,27 @@ export function CapacityGrid(initial: Range) {
     showPage(1)
   }
 
-  function finishSave() {
+  function finishSave(hours: SavedHours) {
     setEditing(null)
     setRefreshing(true)
-    setSaved(true)
+    setSaved(hours)
     setRevision(r => r + 1)
   }
 
   return <section aria-label="Weekly capacity">
     <DateRangeToolbar range={range} disabled={editing !== null} onApply={showRange} />
-    {saved && !failed && <p role="status">{refreshing ? 'Weekly hours saved. Refreshing the grid…' : 'Weekly hours saved.'}</p>}
-    {failed && <p role="alert">{saved ? 'Saved, but the grid could not refresh.' : 'Could not load capacity. Choose a range of up to two years or retry.'}
-      {' '}<button onClick={() => setRevision(r => r + 1)}>Retry</button></p>}
+    {saved && !failed && <FeedbackNotice tone="success" title="Weekly hours saved.">
+      <bdi>{saved.name}</bdi> · {saved.weekly_hours} h/week{refreshing && ' · Refreshing the grid…'}
+    </FeedbackNotice>}
+    {failed && <FeedbackNotice tone={saved ? 'warning' : 'error'}
+      title={saved ? 'Saved, but the grid could not refresh.' : 'Could not load capacity.'}
+      onRetry={() => setRevision(r => r + 1)}>
+      {saved ? 'Retry to see the updated totals.' : 'Retry or choose a range of up to two years.'}
+    </FeedbackNotice>}
     {!page ? (!failed && <p role="status">Loading capacity…</p>)
       : page.people.length === 0 ? <p>No people in this range.</p>
       : <CapacityTable page={page} range={range} editing={editing} locked={refreshing} busy={refreshing && !failed}
-          onSort={changeSort} onEdit={id => { setSaved(false); setEditing(id) }} onSaved={finishSave} />}
+          onSort={changeSort} onEdit={id => { setSaved(null); setEditing(id) }} onSaved={finishSave} />}
     <PeoplePagination page={page} requested={pageNumber} disabled={editing !== null || refreshing} onPage={showPage} />
   </section>
 }

@@ -1,6 +1,9 @@
 import { useState, type FormEvent } from 'react'
 
-type Props = { id: number; name: string; hours: number; onCancel(): void; onSaved(): void }
+import type { SavedHours } from './capacity'
+import { FeedbackNotice } from './FeedbackNotice'
+
+type Props = { id: number; name: string; hours: number; onCancel(): void; onSaved(saved: SavedHours): void }
 
 export function WeeklyHoursEditor({ id, name, hours, onCancel, onSaved }: Props) {
   const [draft, setDraft] = useState(String(hours))
@@ -18,7 +21,7 @@ export function WeeklyHoursEditor({ id, name, hours, onCancel, onSaved }: Props)
         body: JSON.stringify({ weekly_hours: Number(draft) }),
       })
       if (!response.ok) throw new Error('Save failed')
-      onSaved()
+      onSaved({ name, weekly_hours: Number(draft) })
     } catch {
       setError(true)
       setSaving(false)
@@ -32,6 +35,8 @@ export function WeeklyHoursEditor({ id, name, hours, onCancel, onSaved }: Props)
     <button disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
     <button type="button" disabled={saving} onClick={onCancel}>Cancel</button>
     <small id={'hours-scope-' + id}>0–40 hours per week. Applies to all weeks, including past weeks.</small>
-    {error && <span role="alert">Could not confirm the save. Retry or cancel.</span>}
+    {error && <FeedbackNotice tone="error" title="Could not confirm the save.">
+      Select Save to try again, or Cancel to close the editor.
+    </FeedbackNotice>}
   </form>
 }

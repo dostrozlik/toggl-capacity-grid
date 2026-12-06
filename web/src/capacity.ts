@@ -1,6 +1,7 @@
 export type Range = { from: string; to: string }
 export type Cell = { allocated: number; capacity: number }
 export type Person = { id: number; name: string; weekly_hours: number; cells: Cell[] }
+export type SavedHours = Pick<Person, 'name' | 'weekly_hours'>
 export type Page = { weeks: string[]; people: Person[]; page: number; total_pages: number }
 
 export function shiftDay(day: string, delta: number) {

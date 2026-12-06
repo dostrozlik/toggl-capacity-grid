@@ -36,3 +36,7 @@ thead th:first-child { z-index: 2; }
 nav { align-items: center; margin-top: 1rem; }
 td input { width: 6rem; }
 [role=alert] { color: #8c2826; }
+.sort { padding: .2rem .3rem; background: transparent; border-color: transparent; font-weight: inherit; }
+.sort span { color: #615775; }
+.page-picker, .page-picker label { display: inline-flex; align-items: center; gap: .45rem; }
+.page-picker input { width: 5rem; }

@@ -24,9 +24,11 @@ type capacityRow struct {
 	Cells []capacityCell `json:"cells"`
 }
 type capacityPage struct {
-	Weeks  []string      `json:"weeks"`
-	People []capacityRow `json:"people"`
-	Next   *int          `json:"next"`
+	Weeks      []string      `json:"weeks"`
+	People     []capacityRow `json:"people"`
+	Page       int           `json:"page"`
+	TotalPages int           `json:"total_pages"`
+	Next       *int          `json:"next"`
 }
 
 func (s *server) handleCapacity(w http.ResponseWriter, r *http.Request) {
@@ -46,19 +48,43 @@ func (s *server) handleCapacity(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	rows, err := s.db.Query(r.Context(), capacitySQL, from, to, after)
+	var number *int64
+	if q.Has("page") {
+		n, err := strconv.ParseInt(q.Get("page"), 10, 32)
+		if err != nil || n < 1 || q.Has("after") {
+			http.Error(w, "Provide a positive page number or a cursor.", 400)
+			return
+		}
+		number = &n
+	}
+	sort := q.Get("sort")
+	var week *time.Time
+	switch sort {
+	case "status", "-status":
+		monday, err := time.Parse(time.DateOnly, q.Get("week"))
+		if err != nil || monday.Weekday() != time.Monday || monday.After(to) || monday.AddDate(0, 0, 6).Before(from) {
+			http.Error(w, "Select a week in the visible range to sort by status.", 400)
+			return
+		}
+		week = &monday
+	case "", "name", "-name", "weekly_hours", "-weekly_hours":
+	default:
+		http.Error(w, "Unknown sort order.", 400)
+		return
+	}
+	rows, err := s.db.Query(r.Context(), capacitySQL, from, to, after, sort, number, week)
 	if err != nil {
 		http.Error(w, "Could not load capacity.", 500)
 		return
 	}
 	defer rows.Close()
-	page := capacityPage{Weeks: []string{}, People: []capacityRow{}}
+	page := capacityPage{Page: 1, Weeks: []string{}, People: []capacityRow{}}
 	for rows.Next() {
 		var p person
 		var week string
 		var cell capacityCell
 		var more bool
-		if err := rows.Scan(&p.ID, &p.Name, &p.WeeklyHours, &week, &cell.Allocated, &cell.Capacity, &more); err != nil {
+		if err := rows.Scan(&p.ID, &p.Name, &p.WeeklyHours, &week, &cell.Allocated, &cell.Capacity, &more, &page.Page, &page.TotalPages); err != nil {
 			http.Error(w, "Could not read capacity.", 500)
 			return
 		}

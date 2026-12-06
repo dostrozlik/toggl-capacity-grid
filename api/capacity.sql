@@ -1,28 +1,49 @@
-WITH candidates AS (
-    SELECT id, name, weekly_hours FROM people
-    WHERE id > $3 ORDER BY id LIMIT 51
-), roster AS (
-    SELECT * FROM candidates ORDER BY id LIMIT 50
-), weeks AS (
+WITH weeks AS (
     SELECT monday::date AS week,
            greatest(monday::date, $1::date) AS first_day,
            least(monday::date + 4, $2::date) AS last_day
     FROM generate_series(date_trunc('week', $1::date::timestamp),
                          date_trunc('week', $2::date::timestamp),
                          interval '1 week') AS monday
-), bookings AS (
-    SELECT person_id, start_date, end_date, sum(hours_per_day) AS daily
-    FROM assignments JOIN roster ON roster.id = assignments.person_id
-    WHERE start_date <= $2::date AND end_date >= $1::date
-    GROUP BY person_id, start_date, end_date
+), cells AS NOT MATERIALIZED (
+    SELECT p.id, w.week, coalesce(b.hours, 0) AS allocated,
+           p.weekly_hours * greatest(0, w.last_day - w.first_day + 1) / 5 AS capacity
+    FROM people p CROSS JOIN weeks w
+    CROSS JOIN LATERAL (
+        SELECT sum(a.hours_per_day * (least(a.end_date, w.last_day) -
+                                      greatest(a.start_date, w.first_day) + 1)) AS hours
+        FROM assignments a
+        WHERE a.person_id = p.id AND w.first_day <= w.last_day
+          AND a.start_date <= w.last_day AND a.end_date >= w.first_day
+    ) b
+), status AS (
+    SELECT id, CASE WHEN allocated > 0 THEN allocated - capacity END AS delta
+    FROM cells WHERE week = $6::date
+), ranked AS (
+    SELECT p.*, row_number() OVER (ORDER BY
+        CASE WHEN $4::text = 'name' THEN p.name END COLLATE "und-x-icu",
+        CASE WHEN $4 = '-name' THEN p.name END COLLATE "und-x-icu" DESC,
+        CASE WHEN $4 = 'weekly_hours' THEN p.weekly_hours END,
+        CASE WHEN $4 = '-weekly_hours' THEN p.weekly_hours END DESC,
+        CASE WHEN $4 = '-status' THEN s.delta END DESC NULLS LAST,
+        CASE WHEN $4 = 'status' THEN s.delta END ASC NULLS FIRST,
+        p.id) AS position
+    FROM people p LEFT JOIN status s ON s.id = p.id
+), bounds AS (
+    SELECT count(*) AS total,
+           CASE WHEN $5::integer IS NOT NULL THEN
+                    least($5::bigint - 1, greatest(count(*) - 1, 0) / 50) * 50
+                WHEN $3::integer = 0 THEN 0
+                WHEN $4 = '' THEN count(*) FILTER (WHERE id <= $3)
+                ELSE coalesce(max(position) FILTER (WHERE id = $3), count(*))
+           END AS skipped
+    FROM ranked
+), roster AS (
+    SELECT r.*, b.total, b.skipped FROM ranked r CROSS JOIN bounds b
+    WHERE r.position > b.skipped AND r.position <= b.skipped + 50
 )
-SELECT r.id, r.name, r.weekly_hours, to_char(w.week,'YYYY-MM-DD'),
-       coalesce(sum(b.daily * (least(b.end_date, w.last_day) -
-                               greatest(b.start_date, w.first_day) + 1)), 0),
-       r.weekly_hours * greatest(0, w.last_day - w.first_day + 1) / 5,
-       (SELECT count(*) > 50 FROM candidates)
-FROM roster r CROSS JOIN weeks w
-LEFT JOIN bookings b ON b.person_id = r.id AND w.first_day <= w.last_day
-                    AND b.start_date <= w.last_day AND b.end_date >= w.first_day
-GROUP BY r.id, r.name, r.weekly_hours, w.week, w.first_day, w.last_day
-ORDER BY r.id, w.week
+SELECT r.id, r.name, r.weekly_hours, to_char(c.week, 'YYYY-MM-DD'),
+       c.allocated, c.capacity, r.skipped + 50 < r.total,
+       r.skipped / 50 + 1, (r.total + 49) / 50
+FROM roster r JOIN cells c ON c.id = r.id
+ORDER BY r.position, c.week

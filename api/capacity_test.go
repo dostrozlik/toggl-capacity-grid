@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -123,5 +124,158 @@ func TestIntegrationDatabaseIsIsolated(t *testing.T) {
 	}
 	if !strings.HasPrefix(database, "capacity_test_") {
 		t.Fatalf("integration tests connected to %q, want a disposable capacity_test_ database", database)
+	}
+}
+
+func TestSortedCapacityPages(t *testing.T) {
+	s := testServer(t)
+	for _, tc := range []struct{ sort, order string }{
+		{"name", "name COLLATE \"und-x-icu\", id"}, {"-name", "name COLLATE \"und-x-icu\" DESC, id"},
+		{"weekly_hours", "weekly_hours, id"}, {"-weekly_hours", "weekly_hours DESC, id"},
+	} {
+		t.Run(tc.sort, func(t *testing.T) {
+			var want []int
+			if err := s.db.QueryRow(context.Background(), "SELECT array_agg(id ORDER BY "+tc.order+") FROM people").Scan(&want); err != nil {
+				t.Fatal(err)
+			}
+			after := 0
+			for i := 0; i < len(want); i += 50 {
+				w := httptest.NewRecorder()
+				path := fmt.Sprintf("/api/capacity?from=2026-01-05&to=2026-01-11&sort=%s&after=%d", tc.sort, after)
+				s.handleCapacity(w, httptest.NewRequest("GET", path, nil))
+				var page capacityPage
+				if w.Code != 200 {
+					t.Fatalf("GET: %d %s", w.Code, w.Body.String())
+				}
+				if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+					t.Fatal(err)
+				}
+				size := min(50, len(want)-i)
+				if len(page.People) != size {
+					t.Fatalf("got %d rows, want %d", len(page.People), size)
+				}
+				for j, row := range page.People {
+					if row.ID != want[i+j] {
+						t.Fatalf("row %d: got ID %d, want %d", i+j, row.ID, want[i+j])
+					}
+				}
+				if i+size == len(want) {
+					if page.Next != nil {
+						t.Fatal("last page has a cursor")
+					}
+				} else {
+					if page.Next == nil {
+						t.Fatal("missing next page")
+					}
+					after = *page.Next
+				}
+			}
+		})
+	}
+}
+
+func TestDirectCapacityPage(t *testing.T) {
+	s := testServer(t)
+	for _, tc := range []struct {
+		query       string
+		page, first int
+	}{
+		{"page=8", 8, 351}, {"page=1", 1, 1}, {"page=999", 10, 451},
+	} {
+		w := httptest.NewRecorder()
+		s.handleCapacity(w, httptest.NewRequest("GET", "/api/capacity?from=2026-01-05&to=2026-01-11&"+tc.query, nil))
+		var result struct {
+			People     []capacityRow
+			Page       int
+			TotalPages int `json:"total_pages"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		if result.Page != tc.page || result.TotalPages != 10 || len(result.People) != 50 || result.People[0].ID != tc.first {
+			t.Fatalf("%s: wrong page, got %d of %d", tc.query, result.Page, result.TotalPages)
+		}
+	}
+}
+
+func TestWeekStatusOrder(t *testing.T) {
+	s := testServer(t)
+	for _, order := range []string{"-status", "status"} {
+		var previous *capacityRow
+		for number := 1; number <= 10; number++ {
+			w := httptest.NewRecorder()
+			path := fmt.Sprintf("/api/capacity?from=2025-12-29&to=2026-01-08&sort=%s&week=2026-01-05&page=%d", order, number)
+			s.handleCapacity(w, httptest.NewRequest("GET", path, nil))
+			var result capacityPage
+			if w.Code != 200 {
+				t.Fatalf("GET: %s", w.Body.String())
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+				t.Fatal(err)
+			}
+			if len(result.People) != 50 {
+				t.Fatalf("expected 50 rows on page %d", number)
+			}
+			for _, row := range result.People {
+				if previous != nil {
+					a, b := previous.Cells[1], row.Cells[1]
+					var score int
+					switch {
+					case a.Allocated == 0 && b.Allocated == 0:
+					case a.Allocated == 0:
+						score = -1
+					case b.Allocated == 0:
+						score = 1
+					default:
+						score = cmp.Compare(a.Allocated-a.Capacity, b.Allocated-b.Capacity)
+					}
+					if (order == "-status" && score < 0) || (order == "status" && score > 0) || (score == 0 && previous.ID >= row.ID) {
+						t.Fatalf("%s page %d: %s %+v then %s %+v", order, number, previous.Name, a, row.Name, b)
+					}
+				}
+				previous = &row
+			}
+		}
+	}
+}
+
+func TestInvalidOrderingAndPaging(t *testing.T) {
+	for _, query := range []string{
+		"sort=other", "sort=status", "sort=-status&week=2026-01-06", "sort=status&week=2025-12-29",
+		"page=", "page=0", "page=1.5", "page=1&after=0", "page=2147483648",
+	} {
+		w := httptest.NewRecorder()
+		new(server).handleCapacity(w, httptest.NewRequest("GET", "/api/capacity?from=2026-01-05&to=2026-01-11&"+query, nil))
+		if w.Code != 400 {
+			t.Errorf("%s: got %d", query, w.Code)
+		}
+	}
+}
+
+func TestStatusOrderAfterCapacityEdit(t *testing.T) {
+	s := testServer(t)
+	first := func() capacityRow {
+		t.Helper()
+		w := httptest.NewRecorder()
+		s.handleCapacity(w, httptest.NewRequest("GET", "/api/capacity?from=2026-01-05&to=2026-01-11&sort=-status&week=2026-01-05", nil))
+		var page capacityPage
+		if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil || len(page.People) == 0 {
+			t.Fatalf("could not load sorted roster: %s", w.Body.String())
+		}
+		return page.People[0]
+	}
+	if got := first(); got.ID != 5 {
+		t.Fatalf("first person before edit: %s", got.Name)
+	}
+	t.Cleanup(func() {
+		if code := patchHours(s, "4", `{"weekly_hours":40}`); code != 200 {
+			t.Errorf("restore Dee: %d", code)
+		}
+	})
+	if code := patchHours(s, "4", `{"weekly_hours":20}`); code != 200 {
+		t.Fatalf("edit Dee: %d", code)
+	}
+	if got := first(); got.ID != 4 || got.Cells[0] != (capacityCell{Allocated: 45, Capacity: 20}) {
+		t.Fatalf("want Dee first at 25 hours over, got %+v", got)
 	}
 }

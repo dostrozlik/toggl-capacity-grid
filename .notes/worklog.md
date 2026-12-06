@@ -14,3 +14,4 @@ left unfinished. Append as you go; a line or two per entry is right.
 - Confirmed that each distinct assignment ID counts, even when person, project, and dates match. Ana’s fourteen half-hour rows plus one one-hour row total 8 h/day. Zero capacity is valid: show Eli’s 20 allocated hours in the week of January 5 as 20 h over.
 - Integration tests now use a freshly seeded database for each run. This lets a reviewer edit a capacity in the demo and rerun the tests against known values.
 - Keep the current table mounted during same-page refresh and return keyboard focus to the edited person. Replacing the whole table previously moved a manager editing row 50 back to row 1.
+- Sort the whole roster before paging. A week heading ranks by that column’s displayed hours over or under capacity, with unbooked people last in descending order. Checked both directions and a direct jump to page 10 in Chrome. For Jan 5–11, Eli and Neha lead at 20 h over.

@@ -4,7 +4,7 @@ import { CapacityGrid } from './CapacityGrid'
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals() })
 const page = (capacity: number) => Response.json({
-  weeks: ['2026-01-05'], next: null,
+  weeks: ['2026-01-05'], next: null, page: 1, total_pages: 1,
   people: [{ id: 4, name: 'Dee', weekly_hours: capacity, cells: [{allocated: 45, capacity}] }],
 })
 
@@ -55,7 +55,7 @@ it('blocks edits above 40 hours and explains that editing affects all weeks', as
   vi.stubGlobal('fetch', request)
   render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
   fireEvent.click(await screen.findByRole('button', {name: 'Edit capacity for Dee'}))
-  const input = screen.getByRole('spinbutton') as HTMLInputElement
+  const input = screen.getByRole('spinbutton', {name: 'Weekly hours for Dee'}) as HTMLInputElement
   fireEvent.change(input, {target: {value: '40.01'}})
   fireEvent.click(screen.getByText('Save'))
   expect(input.validity.rangeOverflow).toBe(true)
@@ -75,7 +75,7 @@ it('preserves the scrolled viewport and editing focus during the post-save refre
   viewport.scrollTop = 500
   viewport.scrollLeft = 120
   fireEvent.click(screen.getByRole('button', {name: 'Edit capacity for Dee'}))
-  fireEvent.change(screen.getByRole('spinbutton'), {target: {value: '32'}})
+  fireEvent.change(screen.getByRole('spinbutton', {name: 'Weekly hours for Dee'}), {target: {value: '32'}})
   fireEvent.click(screen.getByText('Save'))
   await waitFor(() => expect(request).toHaveBeenCalledTimes(3))
   expect(viewport.isConnected).toBe(true)
@@ -101,7 +101,7 @@ it('shows how far each week is under, at or over capacity', async () => {
     { delta: 20, tone: 'over-high', label: '20 h over' },
   ]
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
-    weeks: ['2026-01-05'], next: null,
+    weeks: ['2026-01-05'], next: null, page: 1, total_pages: 1,
     people: cases.map(({delta}, id) => ({
       id, name: String(id), weekly_hours: 32, cells: [{allocated: 32 + delta, capacity: 32}],
     })),
@@ -120,4 +120,75 @@ it('labels a partial week across New Year with its full Monday–Sunday date ran
   })))
   render(<CapacityGrid from="2025-12-31" to="2026-01-01" />)
   await screen.findByRole('columnheader', {name: '2025-12-29 - 2026-01-04'})
+})
+
+it('sorts from page one, reverses direction, and retains the sort on week navigation', async () => {
+  const request = vi.fn().mockImplementation(async (url: string) => {
+    const data = await page(40).json()
+    return Response.json({ ...data, page: Number(new URL(url, 'http://localhost').searchParams.get('page')), total_pages: 10 })
+  })
+  vi.stubGlobal('fetch', request)
+  render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
+  await screen.findByText('Dee')
+  fireEvent.click(screen.getByText('Next people'))
+  await screen.findByText('Dee')
+  for (const [label, order, direction] of [
+    ['Person', 'name', 'ascending'], ['Person', '-name', 'descending'],
+    ['Weekly hours', 'weekly_hours', 'ascending'], ['Weekly hours', '-weekly_hours', 'descending'],
+  ]) {
+    fireEvent.click(screen.getByRole('button', {name: label}))
+    await screen.findByText('Dee')
+    const params = new URL(String(request.mock.lastCall?.[0]), 'http://localhost').searchParams
+    expect(params.get('sort')).toBe(order)
+    expect(params.get('page')).toBe('1')
+    expect(screen.getByRole('columnheader', {name: label}).getAttribute('aria-sort')).toBe(direction)
+  }
+  fireEvent.click(screen.getByText('Next week'))
+  await screen.findByText('Dee')
+  expect(String(request.mock.lastCall?.[0])).toContain('sort=-weekly_hours')
+})
+
+it('jumps directly to the entered page and continues navigating from there', async () => {
+  const request = vi.fn().mockImplementation(async (url: string) => {
+    const current = Number(new URL(url, 'http://localhost').searchParams.get('page'))
+    const data = await page(40).json()
+    return Response.json({ ...data, page: current, total_pages: 10 })
+  })
+  vi.stubGlobal('fetch', request)
+  render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
+  await screen.findByText('Dee')
+  fireEvent.change(screen.getByRole('spinbutton', {name: 'Page'}), {target: {value: '8'}})
+  fireEvent.click(screen.getByRole('button', {name: 'Go'}))
+  await screen.findByText('Dee')
+  expect(request.mock.calls).toHaveLength(2)
+  expect(request.mock.lastCall?.[0]).toContain('page=8')
+  fireEvent.click(screen.getByText('Previous people'))
+  await screen.findByText('Dee')
+  expect(request.mock.lastCall?.[0]).toContain('page=7')
+})
+
+it('sorts by the chosen week’s status, most overbooked first, and reverses it', async () => {
+  const request = vi.fn().mockImplementation(async (_url: string) => page(40))
+  vi.stubGlobal('fetch', request)
+  render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
+  for (const [sort, direction] of [['-status', 'descending'], ['status', 'ascending']]) {
+    fireEvent.click(await screen.findByRole('button', {name: '2026-01-05 - 2026-01-11'}))
+    await screen.findByText('Dee')
+    const params = new URL(String(request.mock.lastCall?.[0]), 'http://localhost').searchParams
+    expect(params.get('week')).toBe('2026-01-05')
+    expect(params.get('sort')).toBe(sort)
+    expect(screen.getByRole('columnheader', {name: '2026-01-05 - 2026-01-11'}).getAttribute('aria-sort')).toBe(direction)
+  }
+})
+
+it('keeps the displayed sort accurate if loading a new order fails', async () => {
+  const request = vi.fn().mockResolvedValueOnce(page(40)).mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(page(40))
+  vi.stubGlobal('fetch', request)
+  render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
+  fireEvent.click(await screen.findByRole('button', {name: 'Person'}))
+  await screen.findByRole('alert')
+  expect(screen.getByRole('columnheader', {name: 'Person'}).hasAttribute('aria-sort')).toBe(false)
+  fireEvent.click(screen.getByText('Retry'))
+  await waitFor(() => expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('ascending'))
 })

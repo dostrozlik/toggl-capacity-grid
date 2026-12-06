@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -26,7 +27,7 @@ func testServer(t *testing.T) *server {
 	if !strings.HasPrefix(config.ConnConfig.Database, "capacity_test_") {
 		t.Fatal("TEST_DATABASE_URL must point to a disposable capacity_test_ database")
 	}
-	db, err := pgxpool.NewWithConfig(context.Background(), config)
+	db, err := openPool(context.Background(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -51,7 +52,7 @@ func TestSeededCapacity(t *testing.T) {
 	}
 	for _, c := range cases {
 		w := httptest.NewRecorder()
-		s.handleCapacity(w, httptest.NewRequest("GET", "/api/capacity?from="+c.from+"&to="+c.to, nil))
+		s.handleCapacity(w, httptest.NewRequest("GET", "/api/capacity?sort=id&from="+c.from+"&to="+c.to, nil))
 		if w.Code != 200 {
 			t.Fatalf("GET: %d %s", w.Code, w.Body.String())
 		}
@@ -91,7 +92,7 @@ func TestCapacityPagination(t *testing.T) {
 	after := 0
 	for pages := 0; pages < 11; pages++ {
 		w := httptest.NewRecorder()
-		s.handleCapacity(w, httptest.NewRequest("GET", fmt.Sprintf("/api/capacity?from=2025-12-29&to=2026-01-16&after=%d", after), nil))
+		s.handleCapacity(w, httptest.NewRequest("GET", fmt.Sprintf("/api/capacity?from=2025-12-29&to=2026-01-16&sort=id&after=%d", after), nil))
 		var page capacityPage
 		if w.Code != 200 {
 			t.Fatal(w.Body.String())
@@ -130,6 +131,7 @@ func TestIntegrationDatabaseIsIsolated(t *testing.T) {
 func TestSortedCapacityPages(t *testing.T) {
 	s := testServer(t)
 	for _, tc := range []struct{ sort, order string }{
+		{"", "name COLLATE \"und-x-icu\", id"},
 		{"name", "name COLLATE \"und-x-icu\", id"}, {"-name", "name COLLATE \"und-x-icu\" DESC, id"},
 		{"weekly_hours", "weekly_hours, id"}, {"-weekly_hours", "weekly_hours DESC, id"},
 	} {
@@ -180,7 +182,7 @@ func TestDirectCapacityPage(t *testing.T) {
 		query       string
 		page, first int
 	}{
-		{"page=8", 8, 351}, {"page=1", 1, 1}, {"page=999", 10, 451},
+		{"page=8&sort=id", 8, 351}, {"page=1&sort=id", 1, 1}, {"page=999&sort=id", 10, 451},
 	} {
 		w := httptest.NewRecorder()
 		s.handleCapacity(w, httptest.NewRequest("GET", "/api/capacity?from=2026-01-05&to=2026-01-11&"+tc.query, nil))
@@ -283,12 +285,40 @@ func TestStatusOrderAfterCapacityEdit(t *testing.T) {
 func TestExhaustedCursorReportsRosterSize(t *testing.T) {
 	s := testServer(t)
 	w := httptest.NewRecorder()
-	s.handleCapacity(w, httptest.NewRequest("GET", "/api/capacity?from=2026-01-05&to=2026-01-11&after=500", nil))
+	s.handleCapacity(w, httptest.NewRequest("GET", "/api/capacity?from=2026-01-05&to=2026-01-11&sort=id&after=500", nil))
 	var page capacityPage
 	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
 	}
 	if page.TotalPages != 10 || page.Page != 10 || len(page.People) != 0 || page.Next != nil {
 		t.Fatalf("expected an empty response at the end of ten pages, got %+v", page)
+	}
+}
+
+func TestBookingsAcrossPartialAndFullWeeks(t *testing.T) {
+	s := testServer(t)
+	ctx := context.Background()
+	for _, booking := range []struct{ from, to, hours string }{
+		{"2024-12-30", "2025-01-14", "1.5"}, {"2025-01-03", "2025-01-13", "2"},
+	} {
+		var id int
+		err := s.db.QueryRow(ctx, "INSERT INTO assignments(person_id, project_id, start_date, end_date, hours_per_day) VALUES (1, 1, $1, $2, $3) RETURNING id", booking.from, booking.to, booking.hours).Scan(&id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if _, err := s.db.Exec(ctx, "DELETE FROM assignments WHERE id=$1", id); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	w := httptest.NewRecorder()
+	s.handleCapacity(w, httptest.NewRequest("GET", "/api/capacity?sort=id&from=2025-01-02&to=2025-01-14", nil))
+	var page capacityPage
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if len(page.People) == 0 || page.People[0].ID != 1 || !slices.Equal(page.People[0].Cells, []capacityCell{{5, 16}, {17.5, 40}, {5, 16}}) {
+		t.Fatalf("unexpected clipped weekly cells: %s", w.Body.String())
 	}
 }

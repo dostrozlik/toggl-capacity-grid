@@ -15,6 +15,11 @@ type server struct {
 	db *pgxpool.Pool
 }
 
+func openPool(ctx context.Context, config *pgxpool.Config) (*pgxpool.Pool, error) {
+	config.ConnConfig.RuntimeParams["jit"] = "off"
+	return pgxpool.NewWithConfig(ctx, config)
+}
+
 func main() {
 	ctx := context.Background()
 
@@ -23,7 +28,11 @@ func main() {
 		dsn = "postgres://capacity:capacity@localhost:5432/capacity?sslmode=disable"
 	}
 
-	db, err := pgxpool.New(ctx, dsn)
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		log.Fatal("invalid DATABASE_URL")
+	}
+	db, err := openPool(ctx, config)
 	if err != nil {
 		log.Fatalf("connect: %v", err)
 	}

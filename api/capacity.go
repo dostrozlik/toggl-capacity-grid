@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 //go:embed capacity.sql
@@ -60,6 +62,9 @@ func (s *server) handleCapacity(w http.ResponseWriter, r *http.Request) {
 		number = &n
 	}
 	sort := q.Get("sort")
+	if sort == "" {
+		sort = "name"
+	}
 	var week *time.Time
 	switch sort {
 	case "status", "-status":
@@ -69,12 +74,12 @@ func (s *server) handleCapacity(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		week = &monday
-	case "", "name", "-name", "weekly_hours", "-weekly_hours":
+	case "id", "name", "-name", "weekly_hours", "-weekly_hours":
 	default:
 		http.Error(w, "Unknown sort order.", 400)
 		return
 	}
-	rows, err := s.db.Query(r.Context(), capacitySQL, from, to, after, sort, number, week, peoplePerPage)
+	rows, err := s.db.Query(r.Context(), capacitySQL, pgx.QueryExecModeCacheDescribe, from, to, after, sort, number, week, peoplePerPage)
 	if err != nil {
 		http.Error(w, "Could not load capacity.", 500)
 		return

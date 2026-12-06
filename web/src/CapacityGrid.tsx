@@ -49,6 +49,7 @@ export function CapacityGrid(initial: Range) {
   const [range, setRange] = useState(initial)
   const [draft, setDraft] = useState(initial)
   const [pageNumber, setPageNumber] = useState(1)
+  const [pageDraft, setPageDraft] = useState('1')
   const [sort, setSort] = useState<Sort>()
   const [revision, setRevision] = useState(0)
   const [editing, setEditing] = useState<number | null>(null)
@@ -73,6 +74,7 @@ export function CapacityGrid(initial: Range) {
       const data: Page = await response.json()
       if (!controller.signal.aborted) {
         setPage({ ...data, sort })
+        setPageDraft(String(data.page))
         setRefreshing(false)
       }
     }
@@ -107,7 +109,9 @@ export function CapacityGrid(initial: Range) {
     const active = applied?.column === column && applied.week === week ? applied : undefined
     return <SortHeader key={week ?? column} label={label} active={active} hint={hint} disabled={editing !== null}
       onSort={() => {
-        setSort({ column, week, descending: active ? !active.descending : column === 'status' })
+        const previous = failed ? applied : sort
+        const sameColumn = previous?.column === column && previous.week === week
+        setSort({ column, week, descending: sameColumn ? !previous.descending : column === 'status' })
         showPage(1)
       }} />
   }
@@ -157,11 +161,11 @@ export function CapacityGrid(initial: Range) {
         onClick={() => showPage(currentPage - 1)}>Previous people</button>
       <form className="page-picker" onSubmit={event => {
         event.preventDefault()
-        const number = Number(new FormData(event.currentTarget).get('page'))
+        const number = Number(pageDraft)
         if (page && number !== currentPage) showPage(number)
       }}>
-        <label>Page <input key={currentPage} name="page" type="number" min="1" max={page?.total_pages}
-          required defaultValue={currentPage} disabled={!page?.total_pages || editing !== null || refreshing} /></label>
+        <label>Page <input name="page" type="number" min="1" max={page?.total_pages}
+          required value={pageDraft} onChange={event => setPageDraft(event.target.value)} disabled={!page?.total_pages || editing !== null || refreshing} /></label>
         <span>of {page?.total_pages ?? '…'}</span>
         <button disabled={!page?.total_pages || editing !== null || refreshing}>Go</button>
       </form>

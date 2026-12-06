@@ -10,6 +10,8 @@ import (
 //go:embed capacity.sql
 var capacitySQL string
 
+const peoplePerPage = 50
+
 type capacityCell struct {
 	Allocated float64 `json:"allocated"`
 	Capacity  float64 `json:"capacity"`
@@ -72,7 +74,7 @@ func (s *server) handleCapacity(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unknown sort order.", 400)
 		return
 	}
-	rows, err := s.db.Query(r.Context(), capacitySQL, from, to, after, sort, number, week)
+	rows, err := s.db.Query(r.Context(), capacitySQL, from, to, after, sort, number, week, peoplePerPage)
 	if err != nil {
 		http.Error(w, "Could not load capacity.", 500)
 		return
@@ -104,6 +106,15 @@ func (s *server) handleCapacity(w http.ResponseWriter, r *http.Request) {
 	if rows.Err() != nil {
 		http.Error(w, "Could not finish loading capacity.", 500)
 		return
+	}
+	if after > 0 && len(page.People) == 0 {
+		var total int
+		if err := s.db.QueryRow(r.Context(), "SELECT count(*) FROM people").Scan(&total); err != nil {
+			http.Error(w, "Could not read the roster size.", 500)
+			return
+		}
+		page.TotalPages = (total + peoplePerPage - 1) / peoplePerPage
+		page.Page = max(1, page.TotalPages)
 	}
 	writeJSON(w, 200, page)
 }

@@ -192,3 +192,26 @@ it('keeps the displayed sort accurate if loading a new order fails', async () =>
   fireEvent.click(screen.getByText('Retry'))
   await waitFor(() => expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('ascending'))
 })
+
+it('resets an unsubmitted page number when sorting the roster', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => Response.json({
+    ...await page(40).json(), total_pages: 10,
+  })))
+  render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
+  await screen.findByText('Dee')
+  fireEvent.change(screen.getByRole('spinbutton', {name: 'Page'}), {target: {value: '8'}})
+  fireEvent.click(screen.getByRole('button', {name: 'Person'}))
+  await waitFor(() => expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('ascending'))
+  expect((screen.getByRole('spinbutton', {name: 'Page'}) as HTMLInputElement).value).toBe('1')
+})
+
+it('reverses a requested sort when clicked again before the response arrives', async () => {
+  const request = vi.fn().mockResolvedValueOnce(page(40)).mockImplementationOnce(() => new Promise(() => {}))
+    .mockResolvedValueOnce(page(40))
+  vi.stubGlobal('fetch', request)
+  render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
+  const heading = await screen.findByRole('button', {name: 'Person'})
+  fireEvent.click(heading)
+  fireEvent.click(heading)
+  await waitFor(() => expect(screen.getByRole('columnheader', {name: 'Person'}).getAttribute('aria-sort')).toBe('descending'))
+})

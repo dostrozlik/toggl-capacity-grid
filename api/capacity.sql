@@ -32,7 +32,7 @@ WITH weeks AS (
 ), bounds AS (
     SELECT count(*) AS total,
            CASE WHEN $5::integer IS NOT NULL THEN
-                    least($5::bigint - 1, greatest(count(*) - 1, 0) / 50) * 50
+                    least($5::bigint - 1, greatest(count(*) - 1, 0) / $7::integer) * $7
                 WHEN $3::integer = 0 THEN 0
                 WHEN $4 = '' THEN count(*) FILTER (WHERE id <= $3)
                 ELSE coalesce(max(position) FILTER (WHERE id = $3), count(*))
@@ -40,10 +40,10 @@ WITH weeks AS (
     FROM ranked
 ), roster AS (
     SELECT r.*, b.total, b.skipped FROM ranked r CROSS JOIN bounds b
-    WHERE r.position > b.skipped AND r.position <= b.skipped + 50
+    WHERE r.position > b.skipped AND r.position <= b.skipped + $7
 )
 SELECT r.id, r.name, r.weekly_hours, to_char(c.week, 'YYYY-MM-DD'),
-       c.allocated, c.capacity, r.skipped + 50 < r.total,
-       r.skipped / 50 + 1, (r.total + 49) / 50
+       c.allocated, c.capacity, r.skipped + $7 < r.total,
+       r.skipped / $7::integer + 1, (r.total + $7 - 1) / $7::integer
 FROM roster r JOIN cells c ON c.id = r.id
 ORDER BY r.position, c.week

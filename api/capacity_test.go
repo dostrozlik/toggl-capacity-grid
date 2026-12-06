@@ -279,3 +279,16 @@ func TestStatusOrderAfterCapacityEdit(t *testing.T) {
 		t.Fatalf("want Dee first at 25 hours over, got %+v", got)
 	}
 }
+
+func TestExhaustedCursorReportsRosterSize(t *testing.T) {
+	s := testServer(t)
+	w := httptest.NewRecorder()
+	s.handleCapacity(w, httptest.NewRequest("GET", "/api/capacity?from=2026-01-05&to=2026-01-11&after=500", nil))
+	var page capacityPage
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
+		t.Fatal(err)
+	}
+	if page.TotalPages != 10 || page.Page != 10 || len(page.People) != 0 || page.Next != nil {
+		t.Fatalf("expected an empty response at the end of ten pages, got %+v", page)
+	}
+}

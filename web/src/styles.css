@@ -24,8 +24,15 @@ th, td { padding: .65rem .85rem; border-bottom: 1px solid #e1dee6; text-align: l
 thead th { position: sticky; top: 0; z-index: 1; background: #edeaf2; }
 tr > th:first-child { position: sticky; left: 0; background: #f3f1f7; }
 thead th:first-child { z-index: 2; }
+.under-more { background: #c4ddf4; color: #204866; }
+.under { background: #edf5fc; color: #305570; }
+.balanced { background: #d7eddd; color: #204e33; }
 .over { background: #ffede1; color: #713019; }
-.over strong { display: block; font-size: .78rem; }
+.over-8 { background: #ffd2be; color: #712d20; }
+.over-12 { background: #f7a498; color: #5b201e; }
+.over-16 { background: #de716a; color: #351312; }
+.over-high { background: #a9343c; color: white; }
+.week-cell strong { display: block; font-size: .78rem; }
 nav { align-items: center; margin-top: 1rem; }
 td input { width: 6rem; }
 [role=alert] { color: #8c2826; }

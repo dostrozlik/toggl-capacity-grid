@@ -85,3 +85,30 @@ it('preserves the scrolled viewport and editing focus during the post-save refre
   expect([current.scrollTop, current.scrollLeft]).toEqual([500, 120])
   expect(document.activeElement).toBe(screen.getByRole('button', {name: 'Edit capacity for Dee'}))
 })
+
+it('shows how far each week is under, at or over capacity', async () => {
+  const cases = [
+    { delta: -4.25, tone: 'under-more', label: '4.25 h under' },
+    { delta: -4, tone: 'under', label: '4 h under' },
+    { delta: -0.5, tone: 'under', label: '0.5 h under' },
+    { delta: 0, tone: 'balanced', label: 'At capacity' },
+    { delta: 0.5, tone: 'over', label: '0.5 h over' },
+    { delta: 4, tone: 'over', label: '4 h over' },
+    { delta: 4.25, tone: 'over-8', label: '4.25 h over' },
+    { delta: 8, tone: 'over-8', label: '8 h over' },
+    { delta: 12, tone: 'over-12', label: '12 h over' },
+    { delta: 16, tone: 'over-16', label: '16 h over' },
+    { delta: 20, tone: 'over-high', label: '20 h over' },
+  ]
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    weeks: ['2026-01-05'], next: null,
+    people: cases.map(({delta}, id) => ({
+      id, name: String(id), weekly_hours: 32, cells: [{allocated: 32 + delta, capacity: 32}],
+    })),
+  })))
+  render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
+  await screen.findByRole('table')
+  for (const {tone, label} of cases) {
+    expect(screen.getByText(label).closest('td')?.classList.contains(tone)).toBe(true)
+  }
+})

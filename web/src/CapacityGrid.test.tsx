@@ -11,19 +11,19 @@ const page = (capacity: number) => Response.json({
 it('keeps a failed edit for retry and refreshes the hours after a confirmed save', async () => {
   const request = vi.fn().mockResolvedValueOnce(page(40))
     .mockResolvedValueOnce(new Response(null, {status: 503}))
-    .mockResolvedValueOnce(Response.json({id: 4, weekly_hours: 50}))
-    .mockResolvedValueOnce(page(50))
+    .mockResolvedValueOnce(Response.json({id: 4, weekly_hours: 32}))
+    .mockResolvedValueOnce(page(32))
   vi.stubGlobal('fetch', request)
   render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
   await screen.findByText('5 h over')
   fireEvent.click(screen.getByRole('button', {name: 'Edit capacity for Dee'}))
   const input = screen.getByLabelText('Weekly hours for Dee') as HTMLInputElement
-  fireEvent.change(input, {target: {value: '50'}})
+  fireEvent.change(input, {target: {value: '32'}})
   fireEvent.click(screen.getByText('Save'))
   await screen.findByRole('alert')
-  expect(input.value).toBe('50')
+  expect(input.value).toBe('32')
   fireEvent.click(screen.getByText('Save'))
-  await screen.findByText('45 / 50 h')
+  await screen.findByText('45 / 32 h')
   expect(screen.queryByText('5 h over')).toBeNull()
 })
 
@@ -48,4 +48,17 @@ it('reports a committed edit when refreshing the grid fails and retries only the
   fireEvent.click(screen.getByText('Retry'))
   await screen.findByText('45 / 40 h')
   expect(request.mock.calls.filter(([, options]) => options?.method === 'PATCH')).toHaveLength(1)
+})
+
+it('blocks edits above 40 hours and explains that editing affects all weeks', async () => {
+  const request = vi.fn().mockResolvedValueOnce(page(40))
+  vi.stubGlobal('fetch', request)
+  render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
+  fireEvent.click(await screen.findByRole('button', {name: 'Edit capacity for Dee'}))
+  const input = screen.getByRole('spinbutton') as HTMLInputElement
+  fireEvent.change(input, {target: {value: '40.01'}})
+  fireEvent.click(screen.getByText('Save'))
+  expect(input.validity.rangeOverflow).toBe(true)
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('spinbutton', {description: /all weeks/i})).toBe(input)
 })

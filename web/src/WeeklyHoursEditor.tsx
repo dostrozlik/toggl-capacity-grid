@@ -27,10 +27,11 @@ export function WeeklyHoursEditor({ id, name, hours, onCancel, onSaved }: Props)
 
   return <form onSubmit={submit}>
     <input autoFocus aria-label={'Weekly hours for ' + name} type="number" step="any"
-      required min="0" max="168" value={draft} disabled={saving}
+      aria-describedby={'hours-scope-' + id} required min="0" max="40" value={draft} disabled={saving}
       onChange={event => setDraft(event.target.value)} />
     <button disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
     <button type="button" disabled={saving} onClick={onCancel}>Cancel</button>
+    <small id={'hours-scope-' + id}>0–40 hours per week. Applies to all weeks, including past weeks.</small>
     {error && <span role="alert">Could not confirm the save. Retry or cancel.</span>}
   </form>
 }

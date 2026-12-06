@@ -1,0 +1,17 @@
+#!/bin/sh
+set -eu
+
+cd "$(dirname "$0")/.."
+database="capacity_test_$$"
+docker compose exec -T db createdb -U capacity --template=template0 "$database"
+cleanup() {
+    docker compose exec -T db dropdb -U capacity --force "$database"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+docker compose exec -T db psql -X -q -v ON_ERROR_STOP=1 -U capacity -d "$database" \
+    -f /docker-entrypoint-initdb.d/01-schema.sql -f /docker-entrypoint-initdb.d/02-seed.sql >/dev/null
+docker compose run --rm --no-deps -T -v "$PWD/api:/src:ro" \
+    -e "TEST_DATABASE_URL=postgres://capacity:capacity@db:5432/$database?sslmode=disable" \
+    api sh -c 'go vet ./... && go test -count=1 ./...'

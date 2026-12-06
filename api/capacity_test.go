@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -13,11 +14,18 @@ import (
 
 func testServer(t *testing.T) *server {
 	t.Helper()
-	dsn := os.Getenv("DATABASE_URL")
+	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		t.Skip("requires the Compose seed database")
+		t.Skip("run ./scripts/test-api to create a seeded test database")
 	}
-	db, err := pgxpool.New(context.Background(), dsn)
+	config, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(config.ConnConfig.Database, "capacity_test_") {
+		t.Fatal("TEST_DATABASE_URL must point to a disposable capacity_test_ database")
+	}
+	db, err := pgxpool.NewWithConfig(context.Background(), config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,4 +113,15 @@ func TestCapacityPagination(t *testing.T) {
 		after = *page.Next
 	}
 	t.Fatal("pagination did not terminate")
+}
+
+func TestIntegrationDatabaseIsIsolated(t *testing.T) {
+	s := testServer(t)
+	var database string
+	if err := s.db.QueryRow(context.Background(), "SELECT current_database()").Scan(&database); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(database, "capacity_test_") {
+		t.Fatalf("integration tests connected to %q, want a disposable capacity_test_ database", database)
+	}
 }

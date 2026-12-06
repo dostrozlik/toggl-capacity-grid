@@ -47,6 +47,12 @@ make logs   # follow API logs
 make psql   # open a Postgres shell
 ```
 
+## Testing
+
+With the stack running, use `./scripts/test-api` for Go static checks and integration tests.
+Each run creates a disposable database from the supplied schema and seed, so edits made in the demo persist.
+Run `docker compose exec web npm test` for grid interactions.
+
 ## What to build
 
 1. **`GET /api/capacity?from=&to=`** in `api/capacity.go` — a manager should be able to

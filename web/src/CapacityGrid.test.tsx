@@ -62,3 +62,26 @@ it('blocks edits above 40 hours and explains that editing affects all weeks', as
   expect(request).toHaveBeenCalledTimes(1)
   expect(screen.getByRole('spinbutton', {description: /all weeks/i})).toBe(input)
 })
+
+it('preserves the scrolled viewport and editing focus during the post-save refresh', async () => {
+  let finishRefresh!: (response: Response) => void
+  const refresh = new Promise<Response>(resolve => { finishRefresh = resolve })
+  const request = vi.fn().mockResolvedValueOnce(page(40))
+    .mockResolvedValueOnce(Response.json({ weekly_hours: 32 }))
+    .mockReturnValueOnce(refresh)
+  vi.stubGlobal('fetch', request)
+  render(<CapacityGrid from="2026-01-05" to="2026-01-11" />)
+  const viewport = await screen.findByRole('region', {name: 'Capacity table'})
+  viewport.scrollTop = 500
+  viewport.scrollLeft = 120
+  fireEvent.click(screen.getByRole('button', {name: 'Edit capacity for Dee'}))
+  fireEvent.change(screen.getByRole('spinbutton'), {target: {value: '32'}})
+  fireEvent.click(screen.getByText('Save'))
+  await waitFor(() => expect(request).toHaveBeenCalledTimes(3))
+  expect(viewport.isConnected).toBe(true)
+  finishRefresh(page(32))
+  await screen.findByText('45 / 32 h')
+  const current = screen.getByRole('region', {name: 'Capacity table'})
+  expect([current.scrollTop, current.scrollLeft]).toEqual([500, 120])
+  expect(document.activeElement).toBe(screen.getByRole('button', {name: 'Edit capacity for Dee'}))
+})

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { WeeklyHoursEditor } from './WeeklyHoursEditor'
 
 type Range = { from: string; to: string }
@@ -29,27 +29,42 @@ export function CapacityGrid(initial: Range) {
   const [saved, setSaved] = useState(false)
   const [page, setPage] = useState<Page | null>(null)
   const [failed, setFailed] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const focusPerson = useRef<number | null>(null)
   const after = cursors[cursors.length - 1]
   useEffect(() => {
     const controller = new AbortController()
-    setPage(null)
     setFailed(false)
     async function load() {
       const params = new URLSearchParams({ ...range, after: String(after) })
       const response = await fetch('/api/capacity?' + params, { signal: controller.signal })
       if (!response.ok) throw new Error('Capacity request failed')
       const data: Page = await response.json()
-      if (!controller.signal.aborted) setPage(data)
+      if (!controller.signal.aborted) {
+        setPage(data)
+        setRefreshing(false)
+      }
     }
     load().catch(() => { if (!controller.signal.aborted) setFailed(true) })
     return () => controller.abort()
   }, [range, after, revision])
 
+  function showPage(next: number[]) {
+    setCursors(next)
+    setPage(null)
+    setFailed(false)
+    setSaved(false)
+    setRefreshing(false)
+  }
+  function finishEditing(id: number) {
+    focusPerson.current = id
+    setEditing(null)
+  }
   function showRange(next: Range) {
+    if (after === 0 && next.from === range.from && next.to === range.to) return
     setRange(next)
     setDraft(next)
-    setSaved(false)
-    setCursors([0])
+    showPage([0])
   }
   function shiftWeek(delta: number) {
     showRange({ from: shiftDay(range.from, delta), to: shiftDay(range.to, delta) })
@@ -67,12 +82,12 @@ export function CapacityGrid(initial: Range) {
         <button type="button" onClick={() => shiftWeek(7)}>Next week</button>
       </fieldset>
     </form>
-    {saved && <p role="status">Weekly hours saved.</p>}
-    {failed ? <p role="alert">{saved ? 'Saved, but the grid could not refresh.' : 'Could not load capacity. Choose a range of up to two years or retry.'}
-      {' '}<button onClick={() => setRevision(r => r + 1)}>Retry</button></p>
-      : !page ? <p role="status">Loading capacity…</p>
+    {saved && !failed && <p role="status">{refreshing ? 'Weekly hours saved. Refreshing the grid…' : 'Weekly hours saved.'}</p>}
+    {failed && <p role="alert">{saved ? 'Saved, but the grid could not refresh.' : 'Could not load capacity. Choose a range of up to two years or retry.'}
+      {' '}<button onClick={() => setRevision(r => r + 1)}>Retry</button></p>}
+    {!page ? (!failed && <p role="status">Loading capacity…</p>)
       : page.people.length === 0 ? <p>No people in this range.</p>
-      : <div className="scroll" tabIndex={0} role="region" aria-label="Capacity table">
+      : <div className="scroll" aria-busy={refreshing && !failed} tabIndex={0} role="region" aria-label="Capacity table">
         <table>
           <caption>Allocated / available hours · {range.from} to {range.to}. Partial weeks count selected weekdays.</caption>
           <thead><tr><th scope="col">Person</th><th scope="col">Weekly hours</th>
@@ -80,20 +95,26 @@ export function CapacityGrid(initial: Range) {
           <tbody>{page.people.map(person => <tr key={person.id}>
             <th scope="row"><bdi>{person.name}</bdi></th>
             <td>{editing === person.id ? <WeeklyHoursEditor id={person.id} name={person.name} hours={person.weekly_hours}
-              onCancel={() => setEditing(null)} onSaved={() => {
-                setEditing(null); setPage(null); setSaved(true); setRevision(r => r + 1)
-              }} /> : <button disabled={editing !== null} aria-label={'Edit capacity for ' + person.name}
-              onClick={() => { setSaved(false); setEditing(person.id) }}>{person.weekly_hours} h · Edit</button>}</td>
+              onCancel={() => finishEditing(person.id)} onSaved={() => {
+                finishEditing(person.id); setRefreshing(true); setSaved(true); setRevision(r => r + 1)
+              }} /> : <button disabled={editing !== null} aria-disabled={refreshing || undefined}
+              ref={button => {
+                if (button && focusPerson.current === person.id) {
+                  focusPerson.current = null
+                  button.focus({ preventScroll: true })
+                }
+              }} aria-label={'Edit capacity for ' + person.name}
+              onClick={() => { if (!refreshing) { setSaved(false); setEditing(person.id) } }}>{person.weekly_hours} h · Edit</button>}</td>
             {person.cells.map((cell, index) => <WeekCell key={page.weeks[index]} {...cell} />)}
           </tr>)}</tbody>
         </table>
       </div>}
     <nav aria-label="People pages">
       <button disabled={cursors.length === 1 || editing !== null}
-        onClick={() => { setSaved(false); setCursors(cursors.slice(0, -1)) }}>Previous people</button>
+        onClick={() => showPage(cursors.slice(0, -1))}>Previous people</button>
       <span>Page {cursors.length}</span>
       <button disabled={page?.next == null || editing !== null}
-        onClick={() => { if (page?.next != null) { setSaved(false); setCursors([...cursors, page.next]) } }}>Next people</button>
+        onClick={() => { if (page?.next != null) showPage([...cursors, page.next]) }}>Next people</button>
     </nav>
   </section>
 }

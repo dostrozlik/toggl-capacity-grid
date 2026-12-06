@@ -112,3 +112,12 @@ it('shows how far each week is under, at or over capacity', async () => {
     expect(screen.getByText(label).closest('td')?.classList.contains(tone)).toBe(true)
   }
 })
+
+it('labels a partial week across New Year with its full Monday–Sunday date range', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({
+    weeks: ['2025-12-29'], next: null,
+    people: [{ id: 1, name: 'Ana', weekly_hours: 40, cells: [{allocated: 16, capacity: 16}] }],
+  })))
+  render(<CapacityGrid from="2025-12-31" to="2026-01-01" />)
+  await screen.findByRole('columnheader', {name: '2025-12-29 - 2026-01-04'})
+})

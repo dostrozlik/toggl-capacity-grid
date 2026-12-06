@@ -103,7 +103,7 @@ export function CapacityGrid(initial: Range) {
         <table>
           <caption>Allocated / available hours · {range.from} to {range.to}. Partial weeks count selected weekdays.</caption>
           <thead><tr><th scope="col">Person</th><th scope="col">Weekly hours</th>
-            {page.weeks.map(week => <th key={week} scope="col">Week of {week}</th>)}</tr></thead>
+            {page.weeks.map(week => <th key={week} scope="col">{week} - {shiftDay(week, 6)}</th>)}</tr></thead>
           <tbody>{page.people.map(person => <tr key={person.id}>
             <th scope="row"><bdi>{person.name}</bdi></th>
             <td>{editing === person.id ? <WeeklyHoursEditor id={person.id} name={person.name} hours={person.weekly_hours}
